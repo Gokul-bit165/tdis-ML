@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   clearDrainageTileCache,
+  drainageEvidenceUrl,
+  drainagePhotoUrl,
+  getDrainageEvidenceIndex,
+  getDrainagePhotoIndex,
   getDrainagePoints,
+  hasDrainagePhotos,
   getDrainagePolygons,
   getDrainageSummary,
   tilesInView,
@@ -79,5 +84,29 @@ describe('drainageService', () => {
       'Drainage data 404: BlobNotFound'
     );
     expect((await getDrainagePolygons(manifest, view)).features).toHaveLength(1);
+  });
+
+  it('builds photo and evidence URLs tagged with the survey version', () => {
+    expect(drainagePhotoUrl(manifest, 'Mary_s_Creek_00338', 'thumb')).toMatch(
+      /\/photos\/Mary_s_Creek_00338_t\.jpg\?v=20261117120000$/
+    );
+    expect(drainagePhotoUrl(manifest, 'a')).toMatch(/\/photos\/a\.jpg\?v=/);
+    expect(drainageEvidenceUrl(manifest, 42)).toMatch(/\/evidence\/42\.jpg\?v=20261117120000$/);
+  });
+
+  it('reports whether a survey has photos', () => {
+    expect(hasDrainagePhotos(manifest)).toBe(false);
+    expect(hasDrainagePhotos({ ...manifest, evidence: { photos: 3 } })).toBe(true);
+  });
+
+  it('downloads the photo and evidence indexes once', async () => {
+    global.fetch = vi.fn((url) =>
+      Promise.resolve(okJson(url.includes('photos.json') ? { photos: [{ slug: 'a' }] } : { 1: {} }))
+    );
+    expect(await getDrainagePhotoIndex(manifest)).toEqual([{ slug: 'a' }]);
+    await getDrainagePhotoIndex(manifest);
+    expect(await getDrainageEvidenceIndex(manifest)).toEqual({ 1: {} });
+    await getDrainageEvidenceIndex(manifest);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
   });
 });

@@ -6,7 +6,6 @@ import DrainageMonitoringTab from '@/components/DrainageMonitoringTab';
 
 const handlers = {};
 const layerHandlers = {};
-const popups = [];
 let mockMap;
 
 vi.mock('mapbox-gl-style-switcher', () => ({ MapboxStyleSwitcherControl: function () {} }));
@@ -14,20 +13,6 @@ vi.mock('mapbox-gl', () => ({
   default: {
     accessToken: 'test',
     NavigationControl: function () {},
-    Popup: function () {
-      const popup = {
-        setLngLat: () => popup,
-        setHTML: (html) => {
-          popup.html = html;
-          return popup;
-        },
-        addTo: () => {
-          popups.push(popup);
-          return popup;
-        },
-      };
-      return popup;
-    },
     Map: function () {
       return mockMap;
     },
@@ -41,16 +26,88 @@ const summary = {
   published_at: '2026-11-17T04:05:22+00:00',
   bbox: [-95.2, 29.5, -95.1, 29.6],
   counts: { tire: 2, bank_erosion: 1, trash_pile: 1 },
+  version: '20261201',
+  evidence: { photos: 1, published_photos: 1, defects_with_view: 2, crops: 1 },
 };
-const feature = (category, area = 1) => ({
+const feature = (category, area = 1, id = 1) => ({
   type: 'Feature',
-  properties: { category, area },
+  properties: { id, category, area },
   geometry: { type: 'Point', coordinates: [-95.15, 29.55] },
 });
 const points = {
   type: 'FeatureCollection',
-  features: [feature('tire'), feature('tire'), feature('bank_erosion'), feature('trash_pile')],
+  features: [
+    feature('tire', 1, 1),
+    feature('tire', 1, 2),
+    feature('bank_erosion', 12, 3),
+    feature('trash_pile', 1, 4),
+  ],
 };
+const evidenceIndex = {
+  3: {
+    img: 'f1_00016',
+    on: 20,
+    box: [0, 0, 0.5, 0.5],
+    p: [
+      [
+        [0.1, 0.1],
+        [0.9, 0.1],
+        [0.5, 0.9],
+      ],
+    ],
+    crop: true,
+    alt: [],
+  },
+  1: {
+    img: 'f1_00016',
+    on: 50,
+    box: [0, 0, 0.5, 0.5],
+    p: [
+      [
+        [0.1, 0.1],
+        [0.9, 0.1],
+        [0.5, 0.9],
+      ],
+    ],
+    crop: false,
+    alt: [],
+  },
+};
+const photoIndex = [
+  {
+    name: 'F1_00016.JPG',
+    slug: 'f1_00016',
+    flight: 'Flight A',
+    lat: 29.55,
+    lon: -95.15,
+    agl: 120,
+    yaw: 90,
+    pitch: 10,
+    h_acc: 0.6,
+    source: 'geotags_csv_ppk',
+    aspect: 1.5,
+    corners: [
+      [-95.16, 29.54],
+      [-95.14, 29.54],
+      [-95.14, 29.56],
+      [-95.16, 29.56],
+    ],
+    has_photo: true,
+    defects: [
+      {
+        id: 3,
+        c: 'bank_erosion',
+        p: [
+          [
+            [0.1, 0.1],
+            [0.9, 0.1],
+            [0.5, 0.9],
+          ],
+        ],
+      },
+    ],
+  },
+];
 
 describe('DrainageMonitoringTab', () => {
   let sources;
@@ -61,7 +118,6 @@ describe('DrainageMonitoringTab', () => {
     vi.useRealTimers();
     Object.keys(handlers).forEach((k) => delete handlers[k]);
     Object.keys(layerHandlers).forEach((k) => delete layerHandlers[k]);
-    popups.length = 0;
     sources = {};
     layout = {};
     paint = {};
@@ -90,11 +146,14 @@ describe('DrainageMonitoringTab', () => {
       setFilter: vi.fn(),
       fitBounds: vi.fn(),
       easeTo: vi.fn(),
+      flyTo: vi.fn(),
       getZoom: vi.fn(() => 12),
       getCanvas: () => ({ style: {} }),
     };
     vi.spyOn(drainageService, 'getDrainageSummary').mockResolvedValue(summary);
     vi.spyOn(drainageService, 'getDrainagePoints').mockResolvedValue(points);
+    vi.spyOn(drainageService, 'getDrainageEvidenceIndex').mockResolvedValue(evidenceIndex);
+    vi.spyOn(drainageService, 'getDrainagePhotoIndex').mockResolvedValue(photoIndex);
     vi.spyOn(drainageService, 'getDrainagePolygons').mockResolvedValue({
       type: 'FeatureCollection',
       features: [],
@@ -171,7 +230,7 @@ describe('DrainageMonitoringTab', () => {
     expect(screen.getByText(/Showing 0 of 4 defects/)).toBeInTheDocument();
   });
 
-  it('zooms into a group that splits, and summarises one that cannot', async () => {
+  it('zooms into a group that splits, and pages through one that cannot', async () => {
     await renderLoaded();
     const click = layerHandlers['click:drainage-pts-tire-pin'];
     const group = {
@@ -185,14 +244,86 @@ describe('DrainageMonitoringTab', () => {
     click({ features: [group] });
     expect(mockMap.easeTo).toHaveBeenCalledWith(expect.objectContaining({ zoom: 16 }));
 
-    // Same spot: expansion zoom is beyond the map's maximum, so a summary popup opens instead.
+    // Same spot: expansion zoom is beyond the map's maximum, so the evidence panel pages through them.
     src.getClusterExpansionZoom.mockImplementationOnce((id, cb) => cb(null, 21));
     src.getClusterLeaves.mockImplementationOnce((id, limit, offset, cb) =>
-      cb(null, [feature('tire', 1.5), feature('tire', 2)])
+      cb(null, [feature('tire', 1.5, 1), feature('tire', 2, 2)])
     );
-    click({ features: [group] });
-    expect(popups.at(-1).html).toContain('2 × Tires');
-    expect(popups.at(-1).html).toContain('3.50 m²');
+    act(() => click({ features: [group] }));
+    const panel = await screen.findByRole('dialog', { name: 'Defect evidence' });
+    expect(panel).toHaveTextContent('Defect #2'); // largest first
+    expect(panel).toHaveTextContent('1/2');
+    fireEvent.click(within(panel).getByRole('button', { name: 'Next defect' }));
+    expect(panel).toHaveTextContent('Defect #1');
+  });
+
+  it('opens the evidence photo with the AI outline when a pin is clicked', async () => {
+    await renderLoaded();
+    act(() =>
+      layerHandlers['click:drainage-pts-bank_erosion-pin']({
+        features: [feature('bank_erosion', 12, 3)],
+      })
+    );
+    const panel = await screen.findByRole('dialog', { name: 'Defect evidence' });
+    const img = await within(panel).findByRole('img', { name: /drone photo of bank erosion #3/i });
+    expect(img.getAttribute('src')).toMatch(/\/evidence\/3\.jpg\?v=20261201$/);
+    fireEvent.load(img);
+    expect(within(panel).getByTestId('defect-shapes')).toBeInTheDocument();
+    fireEvent.click(within(panel).getByLabelText('AI outline'));
+    expect(within(panel).queryByTestId('defect-shapes')).not.toBeInTheDocument();
+    // Selected-defect ring is drawn on the map.
+    const ring = sources['drainage-selected'].setData.mock.calls.at(-1)[0];
+    expect(ring.features[0].properties.category).toBe('bank_erosion');
+  });
+
+  it('says so when the photo of a defect is not published yet', async () => {
+    await renderLoaded();
+    act(() => layerHandlers['click:drainage-pts-tire-pin']({ features: [feature('tire', 1, 1)] }));
+    const panel = await screen.findByRole('dialog', { name: 'Defect evidence' });
+    expect(await within(panel).findByText(/has not been published yet/)).toBeInTheDocument();
+    expect(panel).toHaveTextContent(/Photographed at an angle \(50°/);
+  });
+
+  it('goes from evidence to the full photo and back to the defect on the map', async () => {
+    await renderLoaded();
+    act(() =>
+      layerHandlers['click:drainage-pts-bank_erosion-pin']({
+        features: [feature('bank_erosion', 12, 3)],
+      })
+    );
+    const panel = await screen.findByRole('dialog', { name: 'Defect evidence' });
+    fireEvent.click(await within(panel).findByRole('button', { name: /open full photo/i }));
+
+    const viewer = await screen.findByRole('dialog', { name: 'Photo F1_00016.JPG' });
+    expect(screen.getByRole('tab', { name: /photos/i })).toHaveAttribute('aria-selected', 'true');
+    expect(viewer).toHaveTextContent('PPK (survey-grade GNSS)');
+    fireEvent.click(within(viewer).getByRole('button', { name: /show defect #3 on map/i }));
+
+    expect(screen.getByRole('tab', { name: /map/i })).toHaveAttribute('aria-selected', 'true');
+    expect(mockMap.flyTo).toHaveBeenCalledWith(
+      expect.objectContaining({ center: [-95.15, 29.55] })
+    );
+    expect(await screen.findByRole('dialog', { name: 'Defect evidence' })).toHaveTextContent(
+      'Defect #3'
+    );
+  });
+
+  it('shows a photo area on the map from the gallery', async () => {
+    await renderLoaded();
+    fireEvent.click(screen.getByRole('tab', { name: /photos/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open photo F1_00016.JPG' }));
+    const viewer = await screen.findByRole('dialog', { name: 'Photo F1_00016.JPG' });
+    fireEvent.click(within(viewer).getByRole('button', { name: /show photo area on map/i }));
+    expect(mockMap.fitBounds).toHaveBeenLastCalledWith(
+      [
+        [-95.16, 29.54],
+        [-95.14, 29.56],
+      ],
+      expect.any(Object)
+    );
+    expect(screen.getByText(/Photo area: Flight A/)).toBeInTheDocument();
+    const fp = sources['drainage-footprint'].setData.mock.calls.at(-1)[0];
+    expect(fp.features[0].geometry.coordinates[0]).toHaveLength(5);
   });
 
   it('requests outlines for the visible area once zoomed in', async () => {

@@ -37,6 +37,24 @@ if (manifest) {
   await check('points', `${root}/points.geojson${v}`, fc);
   const [x, y] = manifest.cells[0] ?? [];
   if (x !== undefined) await check('outlines', `${root}/polygons_${x}_${y}.geojson${v}`, fc);
+  if (manifest.evidence) {
+    const photos = await check('photos', `${root}/photos.json${v}`, (b) =>
+      `${b.photos.length} photos, ${b.photos.filter((p) => p.has_photo).length} with image`);
+    const ev = await check('evidence', `${root}/evidence.json${v}`, (b) =>
+      `${Object.keys(b).length} defects, ${Object.values(b).filter((e) => e.crop).length} crops`);
+    // One photo and one crop, fetched like an <img> would (no CORS needed for images, but check they exist).
+    const slug = photos?.photos.find((p) => p.has_photo)?.slug;
+    const crop = ev && Object.entries(ev).find(([, e]) => e.crop)?.[0];
+    for (const [label, url] of [['photo', slug && `${root}/photos/${encodeURIComponent(slug)}.jpg${v}`],
+      ['crop', crop && `${root}/evidence/${crop}.jpg${v}`]]) {
+      if (!url) continue;
+      const res = await fetch(url);
+      const ok = res.ok && (res.headers.get('content-type') ?? '').startsWith('image/');
+      if (!ok) failures += 1;
+      console.log(`${ok ? 'ok  ' : 'FAIL'} ${label.padEnd(9)} ${res.status} ${res.headers.get('content-type')} ` +
+        `${Math.round(Number(res.headers.get('content-length') || 0) / 1024)} KB`);
+    }
+  }
 }
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

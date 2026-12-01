@@ -51,13 +51,13 @@ export function tilesInView(manifest, bbox) {
   );
 }
 
-// Tiles already downloaded (or downloading), by URL; a survey has at most a few dozen small tiles.
+// Files already downloaded (or downloading), by URL: outline tiles and the photo/evidence indexes.
 const tileCache = new Map();
 
-function getTile(manifest, [x, y]) {
-  const url = fileUrl(manifest, `polygons_${x}_${y}.geojson`);
+/** Download a file once per survey version; a failed download is retried on the next call. */
+function getCached(url) {
   if (!tileCache.has(url)) {
-    // Not tied to one view's AbortSignal: a tile is reused by later views, so let it finish.
+    // Not tied to one view's AbortSignal: the file is reused by later views, so let it finish.
     const pending = getJson(url).catch((e) => {
       tileCache.delete(url);
       throw e;
@@ -66,6 +66,36 @@ function getTile(manifest, [x, y]) {
   }
   return tileCache.get(url);
 }
+
+const getTile = (manifest, [x, y]) => getCached(fileUrl(manifest, `polygons_${x}_${y}.geojson`));
+
+/** True when the survey was published with drone photos (prepare_drainage.py --evidence). */
+export const hasDrainagePhotos = (manifest) => Boolean(manifest?.evidence);
+
+/**
+ * Every drone photo of the survey: flight, position, heading, footprint corners, has_photo, and the outline
+ * of each map defect it shows (`defects: [{ id, c: category, p: rings of [x, y] in 0..1 photo coords }]`).
+ */
+export const getDrainagePhotoIndex = (manifest) =>
+  getCached(fileUrl(manifest, 'photos.json')).then((d) => d.photos ?? []);
+
+/**
+ * Evidence per map defect id: `{ img: photo slug, on: off-nadir deg, box, p: outline in 0..1 crop coords,
+ * crop: image published, alt: [other photo slugs] }`.
+ */
+export const getDrainageEvidenceIndex = (manifest) => getCached(fileUrl(manifest, 'evidence.json'));
+
+/** Photo image: 'thumb' (480 px, gallery) or 'full' (1600 px, viewer). */
+export const drainagePhotoUrl = (manifest, slug, size = 'full') =>
+  fileUrl(manifest, `photos/${encodeURIComponent(slug)}${size === 'thumb' ? '_t' : ''}.jpg`);
+
+/** One 512 px zoom tile of a photo (level 0 = full resolution). */
+export const drainageTileUrl = (manifest, slug, level, x, y) =>
+  fileUrl(manifest, `photos/${encodeURIComponent(slug)}/${level}/${x}_${y}.jpg`);
+
+/** Cropped evidence image of one map defect. */
+export const drainageEvidenceUrl = (manifest, id) =>
+  fileUrl(manifest, `evidence/${encodeURIComponent(id)}.jpg`);
 
 /** Defect outlines in bbox = [west, south, east, north], from the overlapping tiles. */
 export async function getDrainagePolygons(manifest, bbox, signal) {

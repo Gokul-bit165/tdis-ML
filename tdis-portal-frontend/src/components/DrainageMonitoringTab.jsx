@@ -3,9 +3,12 @@
  * channels, drawn as class pins. The data are static files in Blob Storage (see drainageService.js).
  *
  * Each class has its own clustered source, so same-class defects that would overlap become one pin with a count
- * badge, at every zoom up to the map's maximum. Clicking a group zooms in until it splits; a group that never
- * splits (defects at practically the same spot) shows a summary instead. The legend toggles classes with a fade.
- * Zoomed in, the outline tiles covering the visible area are downloaded.
+ * badge, at every zoom up to the map's maximum. Clicking a group zooms in until it splits. Clicking a pin or an
+ * outline opens the evidence panel (drone photo crop of the defect); a group that never splits (defects at
+ * practically the same spot) opens it for all of them. The legend toggles classes with a fade. Zoomed in, the
+ * outline tiles covering the visible area are downloaded.
+ *
+ * "Photos" switches to the drone photo gallery (drainage/PhotoExplorer), which links back to the map.
  */
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -13,6 +16,7 @@ import mapboxgl from 'mapbox-gl';
 import 'mapbox-gl/dist/mapbox-gl.css';
 import { MapboxStyleSwitcherControl } from 'mapbox-gl-style-switcher';
 import 'mapbox-gl-style-switcher/styles.css';
+import { Images, Map as MapIcon, X } from 'lucide-react';
 import { mapStyles } from '../config/mapStyles';
 import {
   CLUSTER_MAX_ZOOM,
@@ -23,7 +27,6 @@ import {
   OUTLINE_MIN_ZOOM,
   classColorExpression,
   drainageClassIconUrl,
-  getDrainageClass,
   groupFilter,
   groupIdFor,
 } from '../config/drainageConfig';
@@ -32,11 +35,20 @@ import {
   getDrainagePoints,
   getDrainagePolygons,
   getDrainageSummary,
+  hasDrainagePhotos,
 } from '../services/drainageService';
+import EvidencePanel from './drainage/EvidencePanel';
+import PhotoExplorer from './drainage/PhotoExplorer';
+import { frameLabel } from './drainage/drainageFormat';
 
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
 const OUTLINES_SOURCE = 'drainage-outlines';
+const SELECTED_SOURCE = 'drainage-selected';
+const SELECTED_LAYER = 'drainage-selected-ring';
+const FOOTPRINT_SOURCE = 'drainage-footprint';
+const FOOTPRINT_FILL_LAYER = 'drainage-footprint-fill';
+const FOOTPRINT_LINE_LAYER = 'drainage-footprint-line';
 const OUTLINES_FILL_LAYER = 'drainage-outlines-fill';
 const OUTLINES_LINE_LAYER = 'drainage-outlines-line';
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -100,8 +112,6 @@ const splitByGroup = (fc) => {
 };
 
 const utcStamp = (iso) => (iso ? `${iso.slice(0, 16).replace('T', ' ')} UTC` : 'unknown');
-const formatArea = (m2) =>
-  Number(m2) >= 100 ? `${Math.round(m2).toLocaleString()} m²` : `${Number(m2).toFixed(2)} m²`;
 
 /** [west, south, east, north] for the current view, grown by `ratio` on every side. */
 const paddedWindow = (bounds, ratio) => {
@@ -177,6 +187,15 @@ const DrainageMonitoringTab = () => {
   const [enabled, setEnabled] = useState(ALL_GROUP_IDS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [view, setView] = useState('map'); // 'map' | 'photos'
+  const [evidence, setEvidence] = useState(null); // { items: [{ id, category, area, coords }], index }
+  const [photoTarget, setPhotoTarget] = useState(null); // photo to open in the Photos section
+  const [footprint, setFootprint] = useState(null); // photo whose ground area is outlined on the map
+  const [topOffset, setTopOffset] = useState(64); // height of the tab bar that overlays the map
+  const rootRef = useRef(null);
+  const selectedRef = useRef(EMPTY);
+  const footprintRef = useRef(EMPTY);
+  const pointsByIdRef = useRef(new Map()); // defect id -> point feature (outline clicks, photo links)
 
   // Outlines for the visible area, only when zoomed in far enough to see them.
   const refreshOutlines = useCallback(() => {
@@ -240,6 +259,35 @@ const DrainageMonitoringTab = () => {
         paint: { 'line-color': classColorExpression, 'line-width': 1.5 },
       });
 
+      // Ground area of a drone photo ("Show photo area on map").
+      map.addSource(FOOTPRINT_SOURCE, { type: 'geojson', data: footprintRef.current });
+      map.addLayer({
+        id: FOOTPRINT_FILL_LAYER,
+        type: 'fill',
+        source: FOOTPRINT_SOURCE,
+        paint: { 'fill-color': '#38bdf8', 'fill-opacity': 0.1 },
+      });
+      map.addLayer({
+        id: FOOTPRINT_LINE_LAYER,
+        type: 'line',
+        source: FOOTPRINT_SOURCE,
+        paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-dasharray': [2, 1.5] },
+      });
+      // Ring under the selected defect's pin.
+      map.addSource(SELECTED_SOURCE, { type: 'geojson', data: selectedRef.current });
+      map.addLayer({
+        id: SELECTED_LAYER,
+        type: 'circle',
+        source: SELECTED_SOURCE,
+        paint: {
+          'circle-radius': 14,
+          'circle-color': classColorExpression,
+          'circle-opacity': 0.3,
+          'circle-stroke-color': '#ffffff',
+          'circle-stroke-width': 3,
+        },
+      });
+
       DRAINAGE_GROUPS.forEach((g) => {
         map.addSource(sourceId(g.id), {
           type: 'geojson',
@@ -299,23 +347,21 @@ const DrainageMonitoringTab = () => {
     };
     map.on('style.load', () => iconsReady.then(addLayers));
 
-    // Popup for one defect, or for a group whose defects sit at practically the same spot.
-    const showPopup = (lngLat, html) =>
-      new mapboxgl.Popup({ offset: [0, -40] }).setLngLat(lngLat).setHTML(html).addTo(map);
+    // Evidence for one defect, or for every defect of a group that sits at practically the same spot.
+    const asItem = (f) => ({
+      id: f.properties.id,
+      category: f.properties.category,
+      area: Number(f.properties.area),
+      coords: f.geometry.coordinates,
+    });
 
     map.on('load', () => {
       PIN_LAYERS.forEach((layer) => {
         map.on('click', layer, (e) => {
           const f = e.features?.[0];
           if (!f) return;
-          const cls = getDrainageClass(f.properties.category);
           if (!f.properties.point_count) {
-            showPopup(
-              f.geometry.coordinates,
-              `<div style="font-size:13px;line-height:1.5">
-                 <strong>${cls.label}</strong><br/>Area: ${formatArea(f.properties.area)}
-               </div>`
-            );
+            setEvidence({ items: [asItem(f)], index: 0 });
             return;
           }
           const source = map.getSource(f.source);
@@ -326,25 +372,25 @@ const DrainageMonitoringTab = () => {
               map.easeTo({ center: f.geometry.coordinates, zoom });
               return;
             }
-            // Cannot be split by zooming: summarise the group instead.
+            // Cannot be split by zooming: page through all of them, largest first.
             source.getClusterLeaves(clusterId, n, 0, (leafErr, leaves) => {
               if (leafErr) return;
-              const total = leaves.reduce((sum, l) => sum + (Number(l.properties.area) || 0), 0);
-              const groupClass = getDrainageClass(leaves[0]?.properties.category);
-              showPopup(
-                f.geometry.coordinates,
-                `<div style="font-size:13px;line-height:1.5">
-                   <strong>${n} × ${groupClass.label}</strong><br/>
-                   Combined area: ${formatArea(total)}<br/>
-                   <span style="color:#64748b;font-size:11px">Detected at practically the same spot</span>
-                 </div>`
-              );
+              const items = leaves.map(asItem).sort((a, b) => (b.area || 0) - (a.area || 0));
+              setEvidence({ items, index: 0 });
             });
           });
         });
         map.on('mouseenter', layer, () => (map.getCanvas().style.cursor = 'pointer'));
         map.on('mouseleave', layer, () => (map.getCanvas().style.cursor = ''));
       });
+      // An outline opens the evidence of its defect too (its point is looked up by id).
+      map.on('click', OUTLINES_FILL_LAYER, (e) => {
+        const id = e.features?.[0]?.properties?.id;
+        const pt = id == null ? null : pointsByIdRef.current.get(id);
+        if (pt) setEvidence({ items: [asItem(pt)], index: 0 });
+      });
+      map.on('mouseenter', OUTLINES_FILL_LAYER, () => (map.getCanvas().style.cursor = 'pointer'));
+      map.on('mouseleave', OUTLINES_FILL_LAYER, () => (map.getCanvas().style.cursor = ''));
       map.on('moveend', refreshOutlines);
       setMapReady(true);
     });
@@ -390,6 +436,123 @@ const DrainageMonitoringTab = () => {
     }
   }, [mapReady, points, summary]);
 
+  // Defect id -> point feature (map links), and id -> { category, area } for the photo viewer.
+  const defectInfo = useMemo(() => {
+    const byId = new Map();
+    const info = new Map();
+    (points?.features ?? []).forEach((f) => {
+      byId.set(f.properties.id, f);
+      info.set(f.properties.id, { category: f.properties.category, area: f.properties.area });
+    });
+    pointsByIdRef.current = byId;
+    return info;
+  }, [points]);
+
+  // Ring under the selected defect.
+  useEffect(() => {
+    const item = evidence?.items[evidence.index];
+    selectedRef.current = item
+      ? {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: { category: item.category },
+              geometry: { type: 'Point', coordinates: item.coords },
+            },
+          ],
+        }
+      : EMPTY;
+    if (mapReady) mapRef.current?.getSource(SELECTED_SOURCE)?.setData(selectedRef.current);
+  }, [mapReady, evidence]);
+
+  // Outline of the photo shown with "Show photo area on map".
+  useEffect(() => {
+    footprintRef.current = footprint
+      ? {
+          type: 'FeatureCollection',
+          features: [
+            {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'Polygon',
+                coordinates: [[...footprint.corners, footprint.corners[0]]],
+              },
+            },
+          ],
+        }
+      : EMPTY;
+    if (mapReady) mapRef.current?.getSource(FOOTPRINT_SOURCE)?.setData(footprintRef.current);
+  }, [mapReady, footprint]);
+
+  // Keep panels below the tab bar, which wraps to two rows on narrower screens.
+  useEffect(() => {
+    const bar = rootRef.current?.parentElement?.querySelector(':scope > div.absolute.top-0');
+    if (!bar || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () =>
+      setTopOffset(Math.max(56, Math.round(bar.getBoundingClientRect().height)));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, []);
+
+  /** From the Photos section: jump to a defect on the map and open its evidence. */
+  const showDefectOnMap = useCallback((id) => {
+    const f = pointsByIdRef.current.get(id);
+    if (!f) return;
+    const group = groupIdFor(f.properties.category);
+    setEnabled((prev) => (prev.includes(group) ? prev : [...prev, group]));
+    setView('map');
+    setFootprint(null);
+    setEvidence({
+      items: [
+        {
+          id,
+          category: f.properties.category,
+          area: Number(f.properties.area),
+          coords: f.geometry.coordinates,
+        },
+      ],
+      index: 0,
+    });
+    const map = mapRef.current;
+    map?.flyTo({
+      center: f.geometry.coordinates,
+      zoom: Math.max(map.getZoom(), 18.5),
+      duration: 1200,
+    });
+  }, []);
+
+  /** From the Photos section: outline a photo's ground area and frame it. */
+  const showPhotoOnMap = useCallback((photo) => {
+    setView('map');
+    setEvidence(null);
+    setFootprint(photo);
+    const lons = photo.corners.map((c) => c[0]);
+    const lats = photo.corners.map((c) => c[1]);
+    mapRef.current?.fitBounds(
+      [
+        [Math.min(...lons), Math.min(...lats)],
+        [Math.max(...lons), Math.max(...lats)],
+      ],
+      { padding: 90, duration: 1200, maxZoom: 19 }
+    );
+  }, []);
+
+  /** From the evidence panel or the photo-area chip: open a photo in the Photos section. */
+  const openPhoto = useCallback((slug, defectId) => {
+    setPhotoTarget({ slug, defectId });
+    setView('photos');
+  }, []);
+  const clearPhotoTarget = useCallback(() => setPhotoTarget(null), []);
+  const closeEvidence = useCallback(() => setEvidence(null), []);
+  const setEvidenceIndex = useCallback(
+    (index) => setEvidence((ev) => (ev ? { ...ev, index } : ev)),
+    []
+  );
+
   // Legend filter (animated)
   useEffect(() => {
     enabledRef.current = enabled;
@@ -418,15 +581,111 @@ const DrainageMonitoringTab = () => {
     setEnabled((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   return (
-    <div className="absolute inset-0 w-full h-full" style={{ pointerEvents: 'auto' }}>
+    <div
+      ref={rootRef}
+      className="absolute inset-0 w-full h-full"
+      style={{ pointerEvents: 'auto', '--dm-top': `${topOffset}px` }}
+    >
       {/* Keep Mapbox's zoom/compass buttons below the tab bar that overlays the top of the map */}
       <style>{`
-        .mapboxgl-ctrl-top-right { top: 64px !important; }
-        @media (max-width: 640px) { .mapboxgl-ctrl-top-right { top: 56px !important; } }
+        .mapboxgl-ctrl-top-right { top: ${topOffset}px !important; }
+        @keyframes dm-slide-in { from { opacity: 0; transform: translateX(-12px); } to { opacity: 1; transform: none; } }
+        @keyframes dm-fade-in { from { opacity: 0; } to { opacity: 1; } }
+        .dm-slide-in { animation: dm-slide-in 220ms ease-out; }
+        .dm-fade-in { animation: dm-fade-in 200ms ease-out; }
+        @media (prefers-reduced-motion: reduce) { .dm-slide-in, .dm-fade-in { animation: none; } }
       `}</style>
       <div ref={containerRef} className="w-full h-full" />
 
-      <div className="absolute bottom-6 right-4 z-10 w-[22rem] max-w-[calc(100%-2rem)] rounded-lg bg-white/95 p-4 shadow-lg text-[#324755]">
+      {summary && hasDrainagePhotos(summary) && (
+        <div
+          className="absolute left-4 z-[16] flex rounded-full bg-white/95 p-1 text-xs font-semibold text-[#324755] shadow-lg ring-1 ring-black/5"
+          style={{ top: topOffset + 8 }}
+          role="tablist"
+          aria-label="Drainage view"
+        >
+          <span
+            aria-hidden
+            className="absolute inset-y-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#324755] transition-transform duration-300 ease-out"
+            style={{ transform: view === 'photos' ? 'translateX(100%)' : 'none' }}
+          />
+          {[
+            ['map', 'Map', MapIcon],
+            ['photos', 'Photos', Images],
+          ].map(([id, label, Icon]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={view === id}
+              onClick={() => setView(id)}
+              className={`relative z-10 flex w-24 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 transition-colors duration-300 ${
+                view === id ? 'text-white' : 'hover:text-[#1f2d36]'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" aria-hidden />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {view === 'map' && footprint && (
+        <div
+          className="dm-fade-in absolute left-1/2 z-[16] flex -translate-x-1/2 items-center gap-2 rounded-full bg-[#324755] py-1.5 pl-3 pr-1.5 text-xs text-white shadow-lg"
+          style={{ top: topOffset + 8 }}
+        >
+          <Images className="h-3.5 w-3.5" aria-hidden />
+          <span>
+            Photo area: {footprint.flight} · {frameLabel(footprint.name)}
+          </span>
+          <button
+            type="button"
+            className="rounded-full px-2 py-0.5 text-sky-200 hover:bg-white/10"
+            onClick={() => openPhoto(footprint.slug, null)}
+          >
+            Open photo
+          </button>
+          <button
+            type="button"
+            aria-label="Clear photo area"
+            className="rounded-full p-1 hover:bg-white/10"
+            onClick={() => setFootprint(null)}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {view === 'map' && evidence && summary && (
+        <EvidencePanel
+          manifest={summary}
+          items={evidence.items}
+          index={evidence.index}
+          top={topOffset + 56}
+          onIndex={setEvidenceIndex}
+          onClose={closeEvidence}
+          onOpenPhoto={openPhoto}
+        />
+      )}
+
+      {view === 'photos' && summary && (
+        <PhotoExplorer
+          manifest={summary}
+          defectInfo={defectInfo}
+          top={topOffset}
+          target={photoTarget}
+          onTargetUsed={clearPhotoTarget}
+          onShowDefect={showDefectOnMap}
+          onShowPhoto={showPhotoOnMap}
+        />
+      )}
+
+      <div
+        className={`absolute bottom-6 right-4 z-10 transition-opacity duration-200 ${
+          view === 'photos' ? 'pointer-events-none opacity-0' : 'opacity-100'
+        } w-[22rem] max-w-[calc(100%-2rem)] rounded-lg bg-white/95 p-4 shadow-lg text-[#324755]`}
+      >
         <h3 className="text-base font-bold mb-1">Drainage Monitoring</h3>
         <p className="text-xs text-[#324755]/70 mb-3">
           Defects detected by AI in drone surveys of bayous and drainage channels.
@@ -518,6 +777,11 @@ const DrainageMonitoringTab = () => {
                 'Zoom in further for outlines.'
               : ''}
         </p>
+        {summary && hasDrainagePhotos(summary) && (
+          <p className="mt-1 text-[11px] text-[#324755]/60">
+            Click a pin or outline to see the drone photo it was detected in.
+          </p>
+        )}
         {summary && summary.data_source !== 'drone-survey' && (
           <p className="mt-2 rounded bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-800">
             Test data ({summary.data_source}).

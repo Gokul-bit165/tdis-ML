@@ -9,6 +9,8 @@ Output (one flat folder; upload every file in it):
     manifest.json                 survey name, publish time, counts per class, bbox, list of outline tiles
     points.geojson                one point per defect: category + area (drawn as pins)
     polygons_<x>_<y>.geojson      defect outlines in ~2 km tiles (loaded only when zoomed in on that area)
+    photos.json, evidence.json,   with --evidence: drone photo index and per-defect evidence, made by
+    photos/, evidence/            full_stack/backend/export_evidence.py (copied as they are)
 
 Only class, area, location and a simplified outline are kept; image names, flights and overlays are dropped.
 Standard library only.
@@ -128,7 +130,7 @@ def write_json(path, obj):
     return len(data)
 
 
-def build(data_dir, out_dir, name, source, tol):
+def build(data_dir, out_dir, name, source, tol, evidence_dir=None):
     points = parse_features(data_dir / "unioned_points.geojson")
     if not points:
         raise InputError("unioned_points.geojson has no features")
@@ -145,7 +147,7 @@ def build(data_dir, out_dir, name, source, tol):
         if geom.get("type") != "Point":
             raise InputError(f"unioned_points.geojson feature {n}: needs a Point geometry")
         lon, lat = (round(v, POINT_DECIMALS) for v in geom["coordinates"][:2])
-        props = {"category": p.get("category") or "unknown", "area": p.get("area_sq_meters")}
+        props = {"id": p.get("id"), "category": p.get("category") or "unknown", "area": p.get("area_sq_meters")}
         point_features.append({"type": "Feature", "properties": props,
                                "geometry": {"type": "Point", "coordinates": [lon, lat]}})
         raw = outlines.get(p.get("id"))
@@ -179,9 +181,30 @@ def build(data_dir, out_dir, name, source, tol):
         "counts": dict(Counter(f["properties"]["category"] for f in point_features)),
         "cell_deg": CELL_DEG,
         "cells": [[x, y] for x, y in sorted(cells)],
+        "evidence": copy_evidence(evidence_dir, out_dir) if evidence_dir else None,
     }
     sizes["manifest.json"] = write_json(out_dir / "manifest.json", manifest)
     return manifest, sizes, before, after
+
+
+def copy_evidence(src, out_dir):
+    """Copy the export_evidence.py output next to the map files; returns its summary for the manifest."""
+    src = Path(src)
+    for name in ("photos.json", "evidence.json"):
+        if not (src / name).exists():
+            raise InputError(f"--evidence: {src / name} not found (run export_evidence.py first)")
+        shutil.copyfile(src / name, out_dir / name)
+    for folder in ("photos", "evidence"):
+        if (src / folder).is_dir():
+            shutil.copytree(src / folder, out_dir / folder)
+    photos = json.loads((src / "photos.json").read_text(encoding="utf-8"))["photos"]
+    evidence = json.loads((src / "evidence.json").read_text(encoding="utf-8"))
+    return {
+        "photos": len(photos),
+        "published_photos": sum(1 for p in photos if p.get("has_photo")),
+        "defects_with_view": len(evidence),
+        "crops": sum(1 for e in evidence.values() if e.get("crop")),
+    }
 
 
 def main():
@@ -190,11 +213,13 @@ def main():
     ap.add_argument("--out", required=True, type=Path, help="output folder (emptied first)")
     ap.add_argument("--name", help="survey name shown in the portal (default: today's date)")
     ap.add_argument("--source", default="drone-survey", help="'test' shows a test-data note in the portal")
+    ap.add_argument("--evidence", type=Path, help="output folder of full_stack/backend/export_evidence.py")
     ap.add_argument("--tolerance", type=float, default=DEFAULT_TOLERANCE_DEG, help="outline simplification, degrees")
     args = ap.parse_args()
     name = args.name or datetime.now(timezone.utc).strftime("survey-%Y-%m-%d")
     try:
-        manifest, sizes, before, after = build(args.data, args.out, name, args.source, args.tolerance)
+        manifest, sizes, before, after = build(args.data, args.out, name, args.source, args.tolerance,
+                                               args.evidence)
     except InputError as e:
         sys.exit(f"error: {e}")
     print(f"survey {name}: {manifest['n_defects']} defects, outline vertices {before:,} -> {after:,}")
@@ -202,8 +227,12 @@ def main():
     total = sum(sizes.values())
     print(f"{len(sizes)} files, {total / 1e6:.2f} MB total (points {sizes['points.geojson'] / 1e6:.2f} MB, "
           f"largest outline tile {max(v for k, v in sizes.items() if k.startswith('polygons_')) / 1e6:.2f} MB)")
-    print(f"\nUpload every file in {args.out.resolve()} to: datatexas > Containers > drainage-data > folder 'current'")
-    print("(Azure portal > Upload > select all files > Advanced > Upload to folder: current > Overwrite: on)")
+    if manifest["evidence"]:
+        ev = manifest["evidence"]
+        print(f"evidence: {ev['photos']} photos ({ev['published_photos']} with image), "
+              f"{ev['defects_with_view']} defects with a view, {ev['crops']} crops")
+    print(f"\nUpload: deploy/azure/setup_drainage_storage.ps1 -Upload {args.out.resolve()}")
+    print("(or Azure Storage Explorer: drag the folder's contents into datatexas > drainage-data > current)")
 
 
 if __name__ == "__main__":

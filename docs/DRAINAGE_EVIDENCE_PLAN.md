@@ -1,105 +1,91 @@
-# Drainage Monitoring — evidence image on click (plan)
+# Drainage Monitoring — drone photo evidence and photo explorer
 
-Goal: when someone clicks a defect pin or its outline in the Drainage Monitoring tab, show the actual drone photo of
-that spot (cropped from the original image) as visual evidence, with the AI outline that can be toggled on and off.
-Keep the current "files only" design: no server, no database, cost stays at cents per month.
+Built 2026-12-01. Clicking a defect pin or outline on the Drainage Monitoring map opens the drone photo it was
+detected in (cropped, with the AI outline switchable). A new **Photos** section lists every drone photo with its AI
+outlines and metadata; any photo or defect there links back to the map. Still "files only": no server or database.
 
-## 1. What exists today (checked 2026-12-01)
+## 1. How it works
 
-| Item | Where | Notes |
+```
+ INFERENCE MACHINE (has the photos)                         AZURE BLOB drainage-data/current      PORTAL TAB
+ full_stack/backend/export_evidence.py ──▶ photos.json, evidence.json,           ──▶ Map: pin/outline click
+   (map defect → pixels: inverse of camera_model)  photos/<slug>.jpg (+ _t thumb)          → evidence panel
+ tdis-drainage/prepare_drainage.py --evidence ──▶ + manifest/points/outline tiles  ──▶ Photos: gallery → viewer
+                                                                                         → "show on map"
+```
+
+- **Map → photo geometry.** `camera_model.CameraPose.wgs_to_upright` is the exact inverse of the projection that
+  placed the AI masks on the map (round trip < 0.0001 px on 152/153 photos; the other is a banked-turn frame beyond
+  the model's 70° clamp). Checked visually on photo 00016: the projected outlines trace the AI's mask pixel for pixel.
+- **Best view per defect.** Among the photos the AI detected the defect in, the most top-down one whose frame
+  contains the defect (views over 65° from vertical are skipped). Up to 2 other photos are listed as "Also seen in".
+- **Files** (`export_evidence.py` output, copied by `prepare_drainage.py --evidence`):
+
+| File | Content | Size (full survey, estimated) |
 | --- | --- | --- |
-| 153 parent drone photos (6000×4000 JPEG, ~10 MB each) | inference machine `/home/ameen/texas_drone/golden_training/model_1_unet_landcover/parent_images` | not on this PC |
-| AI masks in pixel coordinates (COCO segmentation) | `.../combined_inference_full_dataset/annotations_inferred_master_6class_coco.json` | upright (EXIF-rotated) frame |
-| Pixel → ground projection | `full_stack/backend/generate_gis_predictions.py` (`_features_from`, `project_segment`) + `camera_model.py` | the pixel outline is known here, then **dropped** |
-| Unioned defects (what the map shows) | `unioned_points.geojson` / `unioned_polygons.geojson` | keep `image` + `all_images`, but **no pixel location** |
-| Portal data | `datatexas/drainage-data/current` (manifest, points, outline tiles) | public read, CORS for the portal |
+| `photos.json` | 153 photos: flight, position, height, heading, tilt, accuracy, footprint, and each map defect's outline in 0..1 photo coordinates | 3.3 MB (fetched when Photos opens) |
+| `evidence.json` | per defect: best photo, crop box, outline in crop coordinates, viewing angle, other photos | 1.7 MB (fetched on first pin click) |
+| `photos/<slug>.jpg`, `<slug>_t.jpg` | photo at 1600 px (viewer opens with it) and 480 px (gallery card) | ≈ 50 MB |
+| `photos/<slug>/<level>/<x>_<y>.jpg` | zoom tiles, 512 px, JPEG 85: level 0 = full 6000×4000 (96 tiles), level 1 = half (24) | ≈ 18,000 files, ≈ 1.2 GB |
+| `evidence/<id>.jpg` | defect crop with context, up to 800 px at original resolution, JPEG 90 | ≈ 3,500 × 100 KB ≈ 350 MB |
 
-So the only missing link is: *for each map defect, which photo and which pixel box shows it.* That is cheapest to
-record at generation time, on the inference machine, where the photos and masks already are.
+Photos and crops are saved clean; outlines are drawn by the portal (SVG) so they can be switched off.
+Cost: ≈ 1.6 GB stored ≈ $0.04/month; images and tiles are downloaded only when someone opens or zooms them.
 
-## 2. Approach
+**Image quality.** Photos are 3.9 cm/pixel (120 m, 12 mm lens). Crops keep the original pixels for anything up to
+~31 m across. The viewer starts from the 1600 px image (~15 cm/px) and, when zoomed, loads only the tiles on screen
+from the half- or full-resolution level, down to the original pixels (up to 2 screen px per photo px, ~13×).
 
+## 2. Portal UI
+
+- **Map / Photos switch** (top left), shown when the survey has photos.
+- **Evidence panel** (map, left): class pin, defect id, area; crop with the outline (skeleton while loading;
+  "photo not published yet" when only metadata exists); *AI outline* switch; *View larger* (full-screen, Esc closes);
+  warning when photographed more than 35° from vertical; *Open full photo*; "Also seen in" thumbnails.
+  A numbered pin that cannot split pages through its defects (largest first, ← →). A ring marks the selected pin.
+- **Photos section**: cards with thumbnail + outlines (striped placeholder with outlines when the photo isn't
+  published), defect count and per-class pins; search, flight filter, class chips, "With image only".
+- **Photo viewer**: zoomable to the original pixels (scroll at the cursor, drag to pan, double-click / Shift+double-click,
+  + / − / 0 keys, buttons; picking a defect in the list or arriving from a map pin zooms to it), with all outlines (hover highlights, click selects), metadata
+  (flight, position, height above ground, heading, camera tilt, position accuracy, PPK/autopilot), defects grouped by
+  class with "Map" links, *Show defect on map* (flies there, opens its evidence) and *Show photo area on map*
+  (dashed footprint + chip with "Open photo"). ← → page photos, Esc returns to the gallery.
+
+Code: `src/components/drainage/` (`EvidencePanel`, `PhotoExplorer`, `PhotoViewer`, `ZoomablePhoto` + `zoomMath`,
+`DefectShapes`, `drainageFormat`), `DrainageMonitoringTab.jsx`, `services/drainageService.js`; tests in
+`tests/features/components/drainage/`, `DrainageMonitoringTab.test.jsx`, `services/drainageService.test.js`.
+
+## 3. Runbook (each survey)
+
+On the inference machine (it has the photos):
+```bash
+cd full_stack/backend
+python export_evidence.py --photos /home/ameen/texas_drone/golden_training/model_1_unet_landcover/parent_images \
+                          --out ./evidence_out
+python <tids>/tdis-drainage/prepare_drainage.py --data data --evidence ./evidence_out \
+                          --out ./drainage_upload --name clear-creek-2026-12
 ```
- INFERENCE MACHINE (has the photos)                              AZURE BLOB                 PORTAL TAB
- generate_gis_predictions.py  ── keeps pixel box + outline ──▶ unioned_points.geojson
-           │                                                     (+ evidence fields)
- export_evidence.py  ── crops each defect from its best photo ─▶ evidence/<id>.jpg  ──▶ drainage-data/current/evidence/
-           │                                                     evidence.json                    │
- prepare_drainage.py ── adds id + evidence flag to points ─────▶ points.geojson, manifest ──▶ click pin/outline
-                                                                                                  → evidence panel
-```
+Then upload `drainage_upload` (≈ 22,000 files, ≈ 1.6 GB): **Azure Storage Explorer** (drag the folder's contents into
+`datatexas > drainage-data > current`, upload `manifest.json` last) or
+`deploy/azure/setup_drainage_storage.ps1 -Upload ./drainage_upload` (does the ordering itself), and check with
+`node tdis-drainage/verify_drainage.mjs https://datatexas.blob.core.windows.net/drainage-data/current`.
+The frontend needs a redeploy once (`deploy/azure/deploy_frontend.ps1`) to get the new UI; later surveys don't.
 
-### 2.1 Record the pixel location (change to `generate_gis_predictions.py`)
-- In `_features_from`, add to each raw prediction: `px_bbox` (x0, y0, x1, y1 in the upright frame) and the pixel
-  outline `px_poly` (already in `seg`), next to the existing `max_off_nadir_deg` and `low_geometry_confidence`.
-- In `generate_unioned_layers`, for each unioned defect pick the **best view** among the contributing predictions:
-  the smallest `max_off_nadir_deg` (most top-down, least distorted), tie-break by largest pixel area. Store
-  `evidence: {image, px_bbox, px_poly, off_nadir}` on the unioned point/polygon, plus up to 2 extra views for
-  merged defects (`detection_count > 1`) so a gallery is possible.
-- Fallback if re-running the generator is not possible: invert the camera model (ground → pixel, a pinhole
-  projection with the same pose) to find the box from the polygon. Slightly less exact (~0.3–1 m), no COCO needed.
+Requirements: Python with numpy, pyproj, shapely, Pillow (already in `full_stack/backend/requirements.txt`).
+Runtime: ~4 s without photos; a few minutes with all 153 full-size photos.
 
-### 2.2 Cut the crops (new `full_stack/backend/export_evidence.py`, runs on the inference machine)
-- Open each parent photo once (`ImageOps.exif_transpose`, same frame as the masks), crop every defect it is the best
-  view for: box padded 60% on each side, at least 320×320 px so small defects keep context, clamped to the image.
-- Save `evidence/<defect id>.jpg`, longest side 800 px, JPEG quality ~78 (≈ 60–90 KB). Save the outline in crop
-  pixel coordinates in `evidence.json` (`{id: {w, h, poly, off_nadir, extra: [...]}}`), so the portal draws it as
-  an SVG on top and can toggle it — the photo itself stays clean, real evidence.
-- Pillow + NumPy only (already in `backend/requirements.txt`). ~3,700 crops from 153 photos: a few minutes.
+## 4. Status (2026-12-01)
 
-### 2.3 Package (change to `tdis-drainage/prepare_drainage.py`)
-- Add `id` to every point and outline feature, plus `ev: 1` when a crop exists.
-- Copy `evidence/` and `evidence.json` into the upload folder; manifest gets `evidence: {count, has_outline: true}`.
-- Image URLs carry the survey `?v=` version like the other files, so a new survey never shows old photos.
+- Done and tested locally: export (all 153 photos' metadata and outlines, 3,514 defects with a best view),
+  packaging, upload script, checker, UI (1,089 frontend tests pass, lint and build clean, screenshots of every step).
+- Only 2 photos exist on the Windows PC (`overlay_cache/…00007/00016_stream.jpg`, 2000 px, AI mask burned in),
+  so locally only 13 defects have a crop. The full set needs the export run on the inference machine.
+- Not yet published to Azure or the live site: publishing makes drone photos of residential properties publicly
+  readable, which needs an explicit go-ahead (see §5).
 
-### 2.4 Upload
-- 3,700 files is too many for the portal's upload dialog. Use **Azure Storage Explorer** (free desktop app; drag the
-  `evidence` folder into `drainage-data/current`) or one command: `setup_drainage_storage.ps1 -Upload <folder>`
-  (extended to upload the `evidence/` subfolder with `upload-batch`). Manifest stays last.
+## 5. Privacy
 
-### 2.5 Portal tab
-- **Click a pin or an outline** → an evidence panel (left side, same style as the legend card):
-  - the cropped photo (lazy-loaded, skeleton while loading), class pin + name, area;
-  - toggle **"AI outline"** (SVG outline in the class colour over the photo, on by default);
-  - **"View larger"** opens a lightbox with the same image; Esc / click outside closes;
-  - small note when the view was oblique (`off_nadir > 35°`): "Taken at an angle; position is approximate";
-  - merged defects: thumbnails of the other views to switch between;
-  - if the image is missing: "No photo available for this defect" (never a broken image).
-- **Click a numbered pin that cannot split** (same spot) → the summary popup gets a strip of up to 6 thumbnails;
-  clicking one opens its evidence panel. Groups that can split keep zooming in, as today.
-- Only `drainageService.evidenceUrl(manifest, id)` and `getEvidenceIndex(manifest)` are new in the service;
-  `evidence.json` (~0.5 MB, outlines in crop pixels) is fetched once, on the first click.
-
-## 3. Cost and size
-
-| | Estimate |
-| --- | --- |
-| Crops | ~3,700 × ~75 KB ≈ **280 MB** per survey |
-| Storage (Blob hot, LRS) | ≈ $0.006 / month per survey |
-| Downloads | only clicked images (~75 KB each); first 100 GB/month egress is free |
-| Total added | **under $0.05 / month** — no server, database or job |
-
-## 4. Decisions needed
-
-1. **Privacy.** Some defects sit next to private homes (pools and back gardens are visible in the drone photos).
-   The container is public: anyone with an image URL can open it. Options:
-   a. accept, with tight crops (default plan; crops show ~10–30 m around the defect, not whole properties);
-   b. blur everything outside the channel/bank buffer before saving (more work, needs a channel mask);
-   c. keep evidence private and serve it through short-lived links (needs a small function, a few $/month).
-2. **Where the export runs.** On the inference machine (recommended: the photos and masks are there), or copy the 153
-   photos (~1.5 GB) + the COCO file to this PC and run it here.
-3. **Merged defects.** One best view only, or best + up to 2 more (adds ~30% storage)?
-4. **AI outline on by default** in the panel, or photo first and outline on demand?
-
-## 5. Steps and effort
-
-| # | Step | Where | Effort |
-| --- | --- | --- | --- |
-| 1 | Keep pixel box/outline + best view in `generate_gis_predictions.py`; re-run it | inference machine | 0.5 day |
-| 2 | `export_evidence.py` (crops + `evidence.json`), check 20 random crops by eye against the map | inference machine | 0.5 day |
-| 3 | `prepare_drainage.py`: ids, evidence flag, copy evidence; extend upload script | repo | 2 h |
-| 4 | Evidence panel, outline toggle, lightbox, thumbnails in group popup; service + tests | portal | 1 day |
-| 5 | Upload a survey with evidence, verify CORS/sizes, screenshots, deploy with `deploy_frontend.ps1` | Azure | 2 h |
-
-Acceptance: clicking 20 random pins of each class shows a photo where the AI outline sits on the visible defect;
-a missing photo shows the fallback text; the tab's first load does not get slower (images load only on click).
+The container is public-read (anyone with an image's URL can open it; listing stays private). Full photos show
+houses, gardens and pools next to the channels. Options: (a) publish as is; (b) publish only the defect crops and
+not the full photos (Photos section then shows outlines on the striped placeholder); (c) blur outside a buffer
+around the channels before export; (d) keep photos private behind short-lived links (small function, a few $/month).

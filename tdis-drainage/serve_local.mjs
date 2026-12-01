@@ -4,7 +4,7 @@
 //   node serve_local.mjs <folder> [port]
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 
 const [folder, port = '8003'] = process.argv.slice(2);
 if (!folder) {
@@ -12,14 +12,21 @@ if (!folder) {
   process.exit(1);
 }
 const root = resolve(folder);
+const TYPES = { '.json': 'application/json', '.geojson': 'application/geo+json', '.jpg': 'image/jpeg' };
 
 createServer(async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  // Flat folder: only plain file names, so nothing outside it can be read.
-  const name = basename(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname).replace(/^\/+/, '');
+  const file = resolve(root, rel);
+  // Only files inside the folder (photos/ and evidence/ subfolders included).
+  if (!file.startsWith(root + sep)) {
+    res.writeHead(400).end('bad path');
+    return;
+  }
   try {
-    const body = await readFile(join(root, name));
-    res.writeHead(200, { 'Content-Type': 'application/json' }).end(body);
+    const body = await readFile(file);
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream' });
+    res.end(body);
   } catch {
     res.writeHead(404).end('not found');
   }

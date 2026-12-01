@@ -34,6 +34,20 @@ if ($Upload) {
     $common = @("--account-name", $storageAccount, "--auth-mode", "login", "-o", "none")
     Az storage blob upload-batch @common -d $Container --destination-path $Folder -s $Upload --overwrite true `
         --pattern "*.geojson" --content-type "application/geo+json"
+    # Drone photos and evidence crops (photos/, evidence/), when the survey was prepared with --evidence.
+    if (Test-Path (Join-Path $Upload "photos.json")) {
+        foreach ($sub in "photos", "evidence") {
+            if (Test-Path (Join-Path $Upload $sub)) {
+                Az storage blob upload-batch @common -d $Container --destination-path "$Folder/$sub" `
+                    -s (Join-Path $Upload $sub) --overwrite true --pattern "*.jpg" --content-type "image/jpeg" `
+                    --content-cache-control "public, max-age=86400"
+            }
+        }
+        foreach ($index in "photos.json", "evidence.json") {
+            Az storage blob upload @common -c $Container -n "$Folder/$index" -f (Join-Path $Upload $index) `
+                --overwrite true --content-type "application/json"
+        }
+    }
     Az storage blob upload @common -c $Container -n "$Folder/manifest.json" -f (Join-Path $Upload "manifest.json") `
         --overwrite true --content-type "application/json" --content-cache-control "no-cache"
 }
