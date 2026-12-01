@@ -5,7 +5,7 @@ Builds a portal-compatible database for the wildfire predictions:
      wildfire_job (member of ed_app_admin, used by the scoring job) and wildfire_api (member of ed_app_user,
      read-only, used by the map API)
   2. the portal tables that migration 042 references: data_sources (003) and batch_jobs (005), only if absent
-  3. migration 042 (wildfire_ignition_runs / wildfire_ignition_cells, plus the data source and batch job rows)
+  3. migrations 042-044 (wildfire_ignition_runs / _cells / _hexes, forecast columns, data source and batch job rows)
   4. the extra grants the scoring job needs on those two portal tables
 
 Env: DATABASE_ADMIN_URL, JOB_DB_PASSWORD, API_DB_PASSWORD, SQL_DIR (default ./sql). Safe to run again.
@@ -56,6 +56,8 @@ def main() -> int:
     print("migration 042 applied")
     conn.execute((SQL_DIR / "043_create_wildfire_ignition_hexes.sql").read_text(encoding="utf-8"))
     print("migration 043 applied")
+    conn.execute((SQL_DIR / "044_add_wildfire_ignition_forecast_columns.sql").read_text(encoding="utf-8"))
+    print("migration 044 applied")
 
     # The job reads data_sources and updates its own batch_jobs row.
     conn.execute("GRANT SELECT ON data_sources TO ed_app_admin")

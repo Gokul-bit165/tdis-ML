@@ -1,5 +1,5 @@
 """One-off: run a .sql file from ./sql against DATABASE_ADMIN_URL (the admin login). Runs inside Azure because
-this PC cannot reach Postgres. Usage: python apply_sql.py sql/043_create_wildfire_ignition_hexes.sql"""
+this PC cannot reach Postgres. Usage: python apply_sql.py sql/044_add_wildfire_ignition_forecast_columns.sql"""
 import os
 import sys
 from pathlib import Path

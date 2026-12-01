@@ -1,0 +1,92 @@
+{
+  "created": "2026-11-04T09:54:25.647604",
+  "runtime_min": 6.7,
+  "device": "cuda",
+  "quick": false,
+  "selection_metric": "mean over leads of AUC-PR, real-population res-5 validation 2023-24 (every 3-th day)",
+  "margin": 0.001,
+  "params": {
+    "max_depth": 10,
+    "min_child_weight": 50,
+    "learning_rate": 0.02,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8,
+    "gamma": 0.3
+  },
+  "spw_mult": 1.0,
+  "n_estimators": 576,
+  "feature_set": "f33",
+  "winners": {
+    "stage1": {
+      "val_aucpr": 0.10338259174837952,
+      "val_aucpr_l0": 0.10179091101233098,
+      "val_aucpr_l1": 0.10497427248442806,
+      "val_auroc": 0.7515808337427332,
+      "best_iter": 166,
+      "secs": 5.6,
+      "depth": 10,
+      "mcw": 50
+    },
+    "stage2": {
+      "val_aucpr": 0.10565054804223163,
+      "val_aucpr_l0": 0.10403768979360072,
+      "val_aucpr_l1": 0.10726340629086255,
+      "val_auroc": 0.7549711643773418,
+      "best_iter": 561,
+      "secs": 13.9,
+      "lr": 0.02,
+      "subsample": 0.8
+    },
+    "stage3": {
+      "val_aucpr": 0.10634894865713967,
+      "val_aucpr_l0": 0.10489264324291409,
+      "val_aucpr_l1": 0.10780525407136526,
+      "val_auroc": 0.7549964500300641,
+      "best_iter": 548,
+      "secs": 13.8,
+      "gamma": 0.3,
+      "colsample_bytree": 0.8
+    },
+    "stage4": {
+      "val_aucpr": 0.10634894865713967,
+      "val_aucpr_l0": 0.10489264324291409,
+      "val_aucpr_l1": 0.10780525407136526,
+      "val_auroc": 0.7549964500300641,
+      "best_iter": 548,
+      "secs": 13.4,
+      "spw_mult": 1.0
+    },
+    "feature_sets": [
+      {
+        "val_aucpr": 0.10634894865713967,
+        "val_aucpr_l0": 0.10489264324291409,
+        "val_aucpr_l1": 0.10780525407136526,
+        "val_auroc": 0.7549964500300641,
+        "best_iter": 548,
+        "secs": 13.6,
+        "feature_set": "f33",
+        "n_features": 34
+      },
+      {
+        "val_aucpr": 0.10233299667727389,
+        "val_aucpr_l0": 0.10011971165240735,
+        "val_aucpr_l1": 0.10454628170214043,
+        "val_auroc": 0.7509598846742467,
+        "best_iter": 427,
+        "secs": 11.2,
+        "feature_set": "f31",
+        "n_features": 32
+      },
+      {
+        "val_aucpr": 0.10371219946224905,
+        "val_aucpr_l0": 0.10122398876374153,
+        "val_aucpr_l1": 0.10620041016075657,
+        "val_auroc": 0.7525303777045822,
+        "best_iter": 429,
+        "secs": 12.1,
+        "feature_set": "f36x",
+        "n_features": 37
+      }
+    ]
+  }
+}

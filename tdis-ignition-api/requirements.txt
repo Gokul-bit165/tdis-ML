@@ -1,12 +1,18 @@
 scikit-learn==1.7.2
-xgboost==3.2.0
-pandas
+xgboost-cpu==3.2.0     # same library as xgboost, without the ~340 MB CUDA/NCCL wheels (scoring runs on CPU)
+pandas==2.3.3          # version the Rev3 HRRR parity runs were verified with
 pyarrow
+numpy
+scipy
 h3
+joblib
 fastapi
 uvicorn[standard]
-joblib
-shapely
 azure-storage-blob
 azure-identity
 psycopg[binary,pool]
+# forecast job: NOAA HRRR download and GRIB decoding (versions verified by TDIS_IgnitionRev3_BIT parity runs)
+herbie-data==2025.12.0
+xarray
+cfgrib
+eccodes

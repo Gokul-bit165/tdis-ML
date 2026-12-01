@@ -1,0 +1,110 @@
+{
+  "variant": "rev3",
+  "description": "Rev3 way: f33 + lead, Rev3 recipe (depth 9, mcw 30, lr 0.02, 1000 trees), 3 seeds",
+  "created": "2026-11-04T09:55:23.979763",
+  "features": [
+    "road_dist_km",
+    "ecoregion_id",
+    "elevation_m",
+    "slope_deg",
+    "aspect_deg",
+    "avg_burn_prob",
+    "whp",
+    "flep4",
+    "cfl",
+    "cbd",
+    "cbh",
+    "powerline_dist_km",
+    "sin_month",
+    "cos_month",
+    "sin_dow",
+    "cos_dow",
+    "is_weekend",
+    "is_holiday",
+    "hrrr_tmp",
+    "hrrr_vpd",
+    "hrrr_wind",
+    "hrrr_mstav",
+    "drought_score",
+    "aft_vpd_max",
+    "aft_gust_max",
+    "aft_wind_max",
+    "aft_tmp_max",
+    "aft_mstav_min",
+    "vpd_at_peakgust",
+    "mstav_at_peakgust",
+    "coin_hours",
+    "vpd_range",
+    "tmp_range",
+    "lead"
+  ],
+  "feature_set": "f33",
+  "lead_meaning": {
+    "0": "24-hour product: fire-day features from HRRR 12Z run F24-F36",
+    "1": "48-hour product: fire-day features from HRRR 00Z run F36-F48"
+  },
+  "seeds": [
+    42,
+    1,
+    7
+  ],
+  "n_estimators": 1000,
+  "scale_pos_weight": 2.9505,
+  "params": {
+    "max_depth": 9,
+    "min_child_weight": 30,
+    "learning_rate": 0.02,
+    "subsample": 0.8,
+    "colsample_bytree": 0.8
+  },
+  "train_rows": 926503,
+  "train_fires": 234527,
+  "train_years_by_lead": {
+    "0": [
+      2018,
+      2019,
+      2021,
+      2022
+    ],
+    "1": [
+      2021,
+      2022
+    ]
+  },
+  "train_states": [
+    "tx",
+    "nm",
+    "ok"
+  ],
+  "validation_years": [
+    2023,
+    2024
+  ],
+  "test_years": {
+    "0": [
+      2025,
+      2020,
+      2026
+    ],
+    "1": [
+      2025,
+      2026
+    ]
+  },
+  "calibration": {
+    "0": {
+      "ece_test": 0.00169,
+      "brier_test": 0.02763,
+      "raw_0_5_maps_to": 0.0331
+    },
+    "1": {
+      "ece_test": 0.00106,
+      "brier_test": 0.02707,
+      "raw_0_5_maps_to": 0.0344
+    }
+  },
+  "device": "cuda",
+  "quick": false,
+  "engineered_definitions": {},
+  "runtime_min": 0.9
+}

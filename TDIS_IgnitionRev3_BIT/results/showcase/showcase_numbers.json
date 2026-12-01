@@ -1,0 +1,197 @@
+{
+ "roc24_2526_score": 0.7588,
+ "roc24_2526_bit": 0.7576,
+ "roc24_2526_p": 0.7414,
+ "importance_groups_rev3": {
+  "static": 0.0692,
+  "new fire-day HRRR (10)": 0.03934,
+  "calendar": 0.0078,
+  "hrrr snapshot": 0.00426,
+  "drought": 0.00186,
+  "lead flag": -0.00118
+ },
+ "importance_groups_bit": {
+  "static": 0.06934,
+  "new fire-day HRRR (10)": 0.03846,
+  "calendar": 0.00753,
+  "hrrr snapshot": 0.00355,
+  "drought": 0.00183,
+  "lead flag": -0.00111
+ },
+ "rev3_recipe_val_aucpr_tuning_subset": 0.1051,
+ "recall80_by_region": {
+  "lead0_East/central": {
+   "recall": 0.766,
+   "flagged": 0.524,
+   "fires": 47095
+  },
+  "lead0_West/plains": {
+   "recall": 0.858,
+   "flagged": 0.384,
+   "fires": 23962
+  },
+  "lead1_East/central": {
+   "recall": 0.751,
+   "flagged": 0.513,
+   "fires": 28358
+  },
+  "lead1_West/plains": {
+   "recall": 0.881,
+   "flagged": 0.354,
+   "fires": 14438
+  }
+ },
+ "fires_share_24h": {
+  "east": 0.663,
+  "west": 0.337
+ },
+ "hex_auc_median": 0.675,
+ "hex_auc_median_east": 0.686,
+ "hex_auc_median_west": 0.6,
+ "monthly": [
+  {
+   "month": 1,
+   "region": "east",
+   "rate": 0.0332,
+   "auc": 0.7069
+  },
+  {
+   "month": 1,
+   "region": "west",
+   "rate": 0.0186,
+   "auc": 0.8635
+  },
+  {
+   "month": 2,
+   "region": "east",
+   "rate": 0.0441,
+   "auc": 0.7064
+  },
+  {
+   "month": 2,
+   "region": "west",
+   "rate": 0.0243,
+   "auc": 0.8567
+  },
+  {
+   "month": 3,
+   "region": "east",
+   "rate": 0.0369,
+   "auc": 0.7174
+  },
+  {
+   "month": 3,
+   "region": "west",
+   "rate": 0.0256,
+   "auc": 0.8482
+  },
+  {
+   "month": 4,
+   "region": "east",
+   "rate": 0.0339,
+   "auc": 0.7335
+  },
+  {
+   "month": 4,
+   "region": "west",
+   "rate": 0.0264,
+   "auc": 0.8558
+  },
+  {
+   "month": 5,
+   "region": "east",
+   "rate": 0.0322,
+   "auc": 0.6785
+  },
+  {
+   "month": 5,
+   "region": "west",
+   "rate": 0.0289,
+   "auc": 0.8414
+  },
+  {
+   "month": 6,
+   "region": "east",
+   "rate": 0.0257,
+   "auc": 0.6373
+  },
+  {
+   "month": 6,
+   "region": "west",
+   "rate": 0.0266,
+   "auc": 0.8332
+  },
+  {
+   "month": 7,
+   "region": "east",
+   "rate": 0.0257,
+   "auc": 0.616
+  },
+  {
+   "month": 7,
+   "region": "west",
+   "rate": 0.0256,
+   "auc": 0.8272
+  },
+  {
+   "month": 8,
+   "region": "east",
+   "rate": 0.0332,
+   "auc": 0.5873
+  },
+  {
+   "month": 8,
+   "region": "west",
+   "rate": 0.024,
+   "auc": 0.8225
+  },
+  {
+   "month": 9,
+   "region": "east",
+   "rate": 0.0327,
+   "auc": 0.6321
+  },
+  {
+   "month": 9,
+   "region": "west",
+   "rate": 0.0223,
+   "auc": 0.8596
+  },
+  {
+   "month": 10,
+   "region": "east",
+   "rate": 0.0355,
+   "auc": 0.6591
+  },
+  {
+   "month": 10,
+   "region": "west",
+   "rate": 0.0262,
+   "auc": 0.8776
+  },
+  {
+   "month": 11,
+   "region": "east",
+   "rate": 0.0367,
+   "auc": 0.6873
+  },
+  {
+   "month": 11,
+   "region": "west",
+   "rate": 0.0215,
+   "auc": 0.8772
+  },
+  {
+   "month": 12,
+   "region": "east",
+   "rate": 0.0326,
+   "auc": 0.727
+  },
+  {
+   "month": 12,
+   "region": "west",
+   "rate": 0.0175,
+   "auc": 0.8563
+  }
+ ]
+}

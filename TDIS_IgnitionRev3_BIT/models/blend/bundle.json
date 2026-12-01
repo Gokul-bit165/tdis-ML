@@ -1,0 +1,20 @@
+{
+  "variant": "blend",
+  "components": [
+    "rev3",
+    "bit_best"
+  ],
+  "calibration": {
+    "0": {
+      "ece_test": 0.00168,
+      "brier_test": 0.02763,
+      "raw_0_5_maps_to": 0.0334
+    },
+    "1": {
+      "ece_test": 0.00094,
+      "brier_test": 0.02707,
+      "raw_0_5_maps_to": 0.0362
+    }
+  },
+  "note": "deploy = score with both bundles, average raw scores, apply models/blend/isotonic_lead{0,1}.joblib"
+}

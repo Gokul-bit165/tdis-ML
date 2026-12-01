@@ -1,7 +1,33 @@
-# Wildfire ignition schema (migration 042)
+# Wildfire ignition schema (migrations 042-044)
 
 Adds storage for the daily wildfire ignition risk predictions to the TDIS portal database. Migration file:
 `migrations/042_create_wildfire_ignition_tables.sql`. Nothing that already exists is altered or dropped.
+
+## Migration 044: HRRR forecast runs (Rev3 model)
+
+Since 2026-11 the predictions come from the TDIS Ignition Rev3 BIT model. `tdis-ignition-api/forecast_job.py` downloads
+NOAA HRRR forecasts itself (no uploads), scores the 2,556 Texas H3 resolution-5 hexagons twice a day (a 24-hour and a
+48-hour product) and writes each run's hexagons to `wildfire_ignition_hexes` (res 5 = the hexagon, res 4 = its parent).
+Forecast runs have no `wildfire_ignition_cells` rows. Migration
+`044_add_wildfire_ignition_forecast_columns.sql` adds columns only:
+
+| Table | Column | Meaning |
+|---|---|---|
+| `wildfire_ignition_runs` | `product` | `24h` or `48h`; NULL for the older uploaded-feature runs |
+| | `hrrr_cycle` | HRRR run that supplied the fire-day weather (12Z for 24h, 00Z for 48h) |
+| | `resolution` | Finest H3 resolution stored (5 for forecasts, default 8 for uploads) |
+| | `thresholds` | JSONB raw-score thresholds of the risk bands used for the run, plus its `lead` |
+| | `degraded` | Why the run used fallback inputs (e.g. stale drought map); NULL when complete |
+| `wildfire_ignition_hexes` | `raw_probability` | Mean raw model score (the risk bands apply to it) |
+| | `n_east_central` | Res-5 hexagons in East/central Texas, where the model ranks fires less well |
+
+Plus index `idx_wildfire_ignition_runs_date_product` (partial, `status = 'ok'`) and a new description on the
+`Wildfire Ignition Model` data source. For one `for_date` the API serves a 24h run before a 48h run, and any forecast
+before an upload run. The forecast job identifies a run by `source_file = 'hrrr:<cycle>Z'` and keeps 60 runs.
+Roll back 044 with `ALTER TABLE ... DROP COLUMN` on the seven columns and `DROP INDEX idx_wildfire_ignition_runs_date_product`
+(only after rolling the job and API back to an image older than 3.0).
+
+The sections below describe the original upload-based design (BIT V2), whose runs remain readable.
 
 ## What changed
 

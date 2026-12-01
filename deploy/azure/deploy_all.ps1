@@ -11,4 +11,4 @@ $ErrorActionPreference = "Stop"
 & "$PSScriptRoot\deploy_damage.ps1" -DbHost $DbHost -Database $Database -DbUser $DbUser -Tag $Tag
 & "$PSScriptRoot\deploy_backend.ps1" -Tag $Tag
 & "$PSScriptRoot\deploy_frontend.ps1"
-# The ignition API and job are already deployed: use tdis-ignition-api\rollout.ps1 only when that code changes.
+# The ignition API and job are already deployed: use tdis-ignition-api\deploy_rev3.ps1 only when that code changes.

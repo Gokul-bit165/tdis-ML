@@ -38,7 +38,7 @@ tdis-portal-backend (Express, port 8080)
 tdis-portal-db (PostgreSQL)
    migrate.js applies only migrations not recorded in table _migrations
    core tables: event_types, data_sources, counties, cities, events_store, batch_jobs (+ views)
-   migration 042 adds wildfire_ignition_runs and wildfire_ignition_cells
+   migrations 042-044 add wildfire_ignition_runs, wildfire_ignition_cells and wildfire_ignition_hexes
 ```
 
 CI/CD: `azure-pipelines.yml` exists in the frontend and backend (Azure DevOps, Key Vault secrets feed the Vite env vars).
@@ -47,27 +47,28 @@ SonarQube config in both. Backend has a Dockerfile.
 ## System 2: Wildfire ignition ML
 
 ```
-Daily feature file (CSV/parquet: h3_cell res 8, date, 36 features)
-   |  upload to Azure storage account "datatexas", container path wildfire-data/daily-features/
+NOAA HRRR forecasts (AWS, public)  +  hex_static.parquet (12 static layers)  +  drought file (optional upload,
+   |                                                                            wildfire-data/drought/)
    v
-Scoring job  wildfire-ignition-job (Azure Container Apps job, runs every 5 min, exits fast if nothing new)
-   score_job.py -> ingest.py (validate) -> ignition_core.py (XGBoost + isotonic calibrator)
-   sparse upload? expand to all ~251k Texas cells with KNN IDW (k=8), skip cells >150 km from any upload
-   |  one transaction: insert run, COPY cells, flip is_current
+Forecast job  wildfire-ignition-job (Azure Container Apps job, cron 02:40 and 14:40 UTC)
+   forecast_job.py -> hrrr_features.py (14 weather inputs) -> rev3_model.py (TDIS Ignition Rev3 BIT: 3 XGBoost seeds,
+   per-product isotonic calibrator). 24h product from the 12Z cycle, 48h product from the 00Z cycle.
+   2,556 Texas H3 res-5 hexagons per run; one transaction: insert run, COPY hexagons (res 5 + res-4 parents)
    v
-PostgreSQL: wildfire_ignition_runs, wildfire_ignition_cells   (migration 042; keeps newest 30 runs)
+PostgreSQL: wildfire_ignition_runs, wildfire_ignition_hexes   (migrations 042-044; keeps newest 60 runs)
    ^
    |  read only
-Ignition API  wildfire-ignition-api (FastAPI, main.py, port 8001 locally)
+Ignition API  wildfire-ignition-api (FastAPI, main.py; /dates, /coverage, /model-info, /predict)
    ^
    |  VITE_IGNITION_API_URL
-Frontend WildfireIgnitionTab (H3 hexagons coloured by risk band)
+Frontend WildfireIgnitionTab (date/product picker, hexagons coloured by validation-chosen risk bands)
 ```
 
 Same Docker image runs both modes: `RUN_MODE=api` serves HTTP, anything else runs the job.
 Azure: resource group `tdis-rg`, registry `tdiswildfireacr2026`, identity `id-wildfire-job`.
-Deploy with `az acr build ...` then `rollout.ps1 -Tag <tag>` (other `.ps1` scripts: deploy_all, deploy_api, deploy_job,
-deploy_frontend, redeploy, update_images, upload_features, set_database_url, create_wildfire_db, go_live_db, ship_test).
+Deploy with `tdis-ignition-api/deploy_rev3.ps1 -Tag <tag>` after `apply_migration_044.ps1`; a retrained model is
+brought in with `import_rev3_bundle.py`. Until 2026-11 the job scored uploaded BIT V2 feature files (res 8); those
+runs remain readable.
 
 ## Integration points (the only places the two systems touch)
 

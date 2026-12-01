@@ -18,8 +18,14 @@ if (-not (Test-Path $az)) { throw "Azure CLI not found. Install it (winget insta
 
 # Run az and fail loudly on a non-zero exit; returns trimmed stdout.
 function Az {
-    $out = & $az @args
-    if ($LASTEXITCODE -ne 0) { throw "az $($args -join ' ') failed (exit $LASTEXITCODE)" }
+    # PS 5.1 turns any stderr line (az prints extension WARNINGs there) into a terminating error under
+    # ErrorActionPreference=Stop, so judge success by the exit code and show stderr only on failure.
+    $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+    $errFile = [IO.Path]::GetTempFileName()
+    try { $out = & $az @args 2> $errFile } finally { $ErrorActionPreference = $prev }
+    $code = $LASTEXITCODE
+    $err = Get-Content $errFile -Raw -ErrorAction SilentlyContinue; Remove-Item $errFile -ErrorAction SilentlyContinue
+    if ($code -ne 0) { throw "az $($args -join ' ') failed (exit $code): $err" }
     ($out | Out-String).Trim()
 }
 

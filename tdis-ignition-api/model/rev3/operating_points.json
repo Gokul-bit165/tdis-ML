@@ -1,0 +1,17 @@
+{
+ "0": {
+  "best_f1_on_val": 0.7293,
+  "recall_50_on_val": 0.5541,
+  "recall_70_on_val": 0.4409,
+  "recall_80_on_val": 0.3743,
+  "recall_90_on_val": 0.2792
+ },
+ "note": "raw-score thresholds chosen on validation 2023-24 (never on test); apply to the RAW averaged score",
+ "1": {
+  "best_f1_on_val": 0.6956,
+  "recall_50_on_val": 0.5382,
+  "recall_70_on_val": 0.4221,
+  "recall_80_on_val": 0.3562,
+  "recall_90_on_val": 0.2674
+ }
+}

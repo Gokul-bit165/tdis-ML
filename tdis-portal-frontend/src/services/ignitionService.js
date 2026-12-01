@@ -14,14 +14,15 @@ async function getJson(url, signal) {
   return res.json();
 }
 
-export const getIgnitionDates = () => getJson(`${PREFIX}/dates`);
-
-export const getIgnitionHexes = (date) =>
-  getJson(`${PREFIX}/hexes${date ? `?date=${encodeURIComponent(date)}` : ''}`);
+/**
+ * Prediction dates from today on (Texas time), earliest first: { today, stale, dates: [{ for_date, product,
+ * hrrr_cycle, max_resolution, degraded, base_rate, ... }] }. `stale` = the job has nothing current.
+ */
+export const getIgnitionDates = (signal) => getJson(`${PREFIX}/dates`, signal);
 
 /**
- * Hexagons at H3 resolution `res` (4-8). `window` = [west, south, east, north] limits the result to
- * that area; the API requires it from resolution 7 up.
+ * Hexagons at H3 resolution `res` (4-8; the API caps it at the run's finest, 5 for forecasts).
+ * `window` = [west, south, east, north] limits the result to that area; the API requires it from resolution 7 up.
  */
 export const getIgnitionCoverage = (date, res = 5, window = null, signal) =>
   getJson(
@@ -31,4 +32,4 @@ export const getIgnitionCoverage = (date, res = 5, window = null, signal) =>
     signal
   );
 
-export const getIgnitionModelInfo = () => getJson(`${PREFIX}/model-info`);
+export const getIgnitionModelInfo = (signal) => getJson(`${PREFIX}/model-info`, signal);
