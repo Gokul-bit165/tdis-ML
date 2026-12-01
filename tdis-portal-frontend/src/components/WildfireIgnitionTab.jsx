@@ -15,6 +15,7 @@ import { MapboxStyleSwitcherControl } from 'mapbox-gl-style-switcher';
 import 'mapbox-gl-style-switcher/styles.css';
 import { cellToBoundary } from 'h3-js';
 import { mapStyles } from '../config/mapStyles';
+import { useMapResize } from '../hooks/useMapResize';
 import {
   getIgnitionCoverage,
   getIgnitionDates,
@@ -161,6 +162,9 @@ const loadDay = async (date, signal) => {
 const WildfireIgnitionTab = () => {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+
+  // Resize the map when its container changes size (e.g. the TDIS side panel is collapsed).
+  useMapResize(mapRef, containerRef);
   const daysRef = useRef(new Map()); // for_date -> Promise of loadDay()
   const shownRef = useRef({ 4: EMPTY, 5: EMPTY }); // GeoJSON on the map, re-applied after a base-map change
   const runRef = useRef(null); // run of the day on the map (for popups)

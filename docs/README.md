@@ -10,6 +10,7 @@ Read this folder before changing anything in the repo. It was written from a ful
 | [ML_AND_IGNITION_API.md](ML_AND_IGNITION_API.md) | You are touching the models, scoring job, ignition API or its DB tables |
 | [SETUP_AND_GITIGNORE.md](SETUP_AND_GITIGNORE.md) | You are setting up a fresh clone, or wondering why something is missing |
 | [ADDING_A_FEATURE.md](ADDING_A_FEATURE.md) | You are about to add a new feature (recipes and checklists) |
+| [AZURE_PLATFORM.md](AZURE_PLATFORM.md) | You need the Azure resources, their purpose, costs and how to operate them |
 
 ## One-paragraph summary
 

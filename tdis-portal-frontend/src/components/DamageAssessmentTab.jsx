@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { AlertCircle, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
 import { cellToLatLng } from 'h3-js';
 import { useMapboxMap } from '@/hooks/useMapboxMap';
+import { useMapResize } from '@/hooks/useMapResize';
 import {
   DAMAGE_VIEWS,
   DEFAULT_DAMAGE_VIEW,
@@ -73,6 +74,9 @@ export default function DamageAssessmentTab() {
     componentName: 'Damage',
     loadLayers,
   });
+
+  // Resize the map when its container changes size (e.g. the TDIS side panel is collapsed).
+  useMapResize(mapRef, mapContainerRef);
 
   // Fetch assessment list once on mount
   const fetchAssessments = useCallback(async () => {
@@ -430,7 +434,11 @@ export default function DamageAssessmentTab() {
             className="sm:hidden p-1 text-slate-500 hover:text-slate-800"
             aria-label={isCardCollapsed ? 'Expand card' : 'Collapse card'}
           >
-            {isCardCollapsed ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            {isCardCollapsed ? (
+              <ChevronUp className="w-4 h-4" />
+            ) : (
+              <ChevronDown className="w-4 h-4" />
+            )}
           </button>
         </div>
 
@@ -495,8 +503,7 @@ export default function DamageAssessmentTab() {
                 >
                   {assessments.map((a) => (
                     <option key={a.assessment_id} value={a.assessment_id}>
-                      {a.event_name} - {a.aoi_name}{' '}
-                      {a.imagery_date ? `(${a.imagery_date})` : ''}
+                      {a.event_name} - {a.aoi_name} {a.imagery_date ? `(${a.imagery_date})` : ''}
                     </option>
                   ))}
                 </select>
@@ -547,14 +554,12 @@ export default function DamageAssessmentTab() {
 
               {/* Info text */}
               <p className="text-[10px] text-slate-500 leading-normal">
-                Each hexagon shows its most common damage class. Faint hexagons have &lt;5 assessed buildings.
+                Each hexagon shows its most common damage class. Faint hexagons have &lt;5 assessed
+                buildings.
               </p>
 
               {/* Legend */}
-              <DamageLegend
-                view={activeView}
-                metric={activeMetric}
-              />
+              <DamageLegend view={activeView} metric={activeMetric} />
             </>
           )}
         </div>

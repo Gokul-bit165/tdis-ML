@@ -76,12 +76,14 @@ Runtime: ~4 s without photos; a few minutes with all 153 full-size photos.
 
 ## 4. Status (2026-12-01)
 
-- Done and tested locally: export (all 153 photos' metadata and outlines, 3,514 defects with a best view),
-  packaging, upload script, checker, UI (1,089 frontend tests pass, lint and build clean, screenshots of every step).
-- Only 2 photos exist on the Windows PC (`overlay_cache/…00007/00016_stream.jpg`, 2000 px, AI mask burned in),
-  so locally only 13 defects have a crop. The full set needs the export run on the inference machine.
-- Not yet published to Azure or the live site: publishing makes drone photos of residential properties publicly
-  readable, which needs an explicit go-ahead (see §5).
+- **Live.** Frontend deployed; survey `clear-creek-2026-11` published with **50 of 153 photos** (from
+  `C:\Users\Admin\Downloads\drainage_img`): 816 defect crops and zoom tiles, 6,938 files, 492 MB in
+  `datatexas/drainage-data/current`. JSON/GeoJSON are stored gzip-compressed (photo index 3.3 MB → 0.98 MB;
+  the gallery loads in ~4 s instead of ~36 s on a slow link).
+- Build folders: `C:\Users\Admin\Downloads\drainage_build\evidence_out` and `...\drainage_upload`.
+- **Remaining 103 photos:** put all 153 in one folder, re-run the two commands in §3, then
+  `setup_drainage_storage.ps1 -Upload <drainage_upload>` (overwrites; manifest last). No frontend redeploy needed.
+- Privacy decision (2026-12-01): option (a), publish full photos, zoom tiles and crops.
 
 ## 5. Privacy
 

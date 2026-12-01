@@ -40,6 +40,7 @@ import {
 import EvidencePanel from './drainage/EvidencePanel';
 import PhotoExplorer from './drainage/PhotoExplorer';
 import { frameLabel } from './drainage/drainageFormat';
+import { useMapResize } from '../hooks/useMapResize';
 
 mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_TOKEN;
 
@@ -175,6 +176,9 @@ const ToggleSwitch = ({ on, color }) => (
 const DrainageMonitoringTab = () => {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+
+  // Resize the map when its container changes size (e.g. the TDIS side panel is collapsed).
+  useMapResize(mapRef, containerRef);
   const groupsRef = useRef(splitByGroup(EMPTY)); // latest data and filter, re-applied after a base-map change
   const outlinesRef = useRef(EMPTY);
   const enabledRef = useRef(ALL_GROUP_IDS);
