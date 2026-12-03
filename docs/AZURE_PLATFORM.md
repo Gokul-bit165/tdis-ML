@@ -23,7 +23,7 @@ The portal is a map website for Texas disaster information. This subscription ho
 | Feature | Purpose | How data reaches the user | State |
 |---------|---------|---------------------------|-------|
 | Wildfire Ignition (`?tab=wildfire-ignition`) | 24 h and 48 h ignition risk on 2,556 H3 hexagons from NOAA HRRR forecasts (Rev3 model) | Scheduled job → PostgreSQL → API → browser | Working: recent runs succeeded, API healthy |
-| Drainage Monitoring (`?tab=drainage-monitoring`) | Defects found in drone surveys of bayous, with photo evidence | Local inference → static files in Blob → browser | Working; 50 of 153 photos published |
+| Drainage Monitoring (`?tab=drainage-monitoring`) | Defects found in drone surveys of bayous, with photo evidence | Local inference → static files in Blob → browser | Working; all 153 photos published (2 December) |
 | Damage Assessment | Building damage assessments on the map | Blob → loader job → PostGIS → API → browser | **Down** (finding 1) |
 | Other portal tabs (events, hazards, flood, outages) | Existing portal data | APIs outside this repository (`VITE_API_URL`) | Not checked |
 
@@ -85,7 +85,7 @@ If this data can be recreated, moving it to LRS or a cool tier would lower the c
 
 | Container | Anonymous access | Content |
 |-----------|------------------|---------|
-| `drainage-data` | **Public** file read, no listing | `current/`: manifest, points, outlines, photo index, photos, zoom tiles, defect crops (about 0.5 GB) |
+| `drainage-data` | **Public** file read, no listing | `current/`: manifest, points, outlines, photo index, photos, zoom tiles, defect crops (about 1.6 GB since 2 December) |
 | `wildfire-data` | **Public** file read | Wildfire inputs, including `drought/`. Confirm it needs to be public |
 | `damage-data` | Private | Building footprints and assessment runs |
 | `data-damage-assement` | Private | Purpose not confirmed |
@@ -132,7 +132,7 @@ Daily charges for 24–30 November were about ₹345–370. Each database rose f
 | Wildfire API and job (varies with use and free grants) | 0–300 |
 | **Total** | **about 10,600–10,900** |
 
-Drainage Monitoring adds very little: about 0.5 GB of Blob storage plus downloads. The whole `datatexas` account was
+Drainage Monitoring adds very little: about 1.6 GB of Blob storage plus downloads. The whole `datatexas` account was
 billed about ₹7 in November, mostly before the photos were uploaded.
 
 ### 6.4 Savings options (estimates)
